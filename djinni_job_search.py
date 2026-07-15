@@ -462,12 +462,15 @@ def sync_to_sheets(jobs: list[Job], sheet_name: str = "Djinni Job Tracker") -> N
     header = ["Score", "Title", "Company", "Salary", "Status",
               "URL", "Matched", "Published", "Found"]
     rows = sh.get_all_values()
-    if not rows:
-        sh.append_row(header)
-        existing_urls: set[str] = set()
-    else:
-        url_col = header.index("URL")
-        existing_urls = {normalize_url(r[url_col]) for r in rows[1:] if len(r) > url_col}
+
+    # Гарантуємо, що рядок 1 — саме шапка (а не дані). Самолікує випадок, коли
+    # попередній прогін через append-детекцію gspread з'їхав.
+    if not rows or rows[0][:len(header)] != header:
+        sh.batch_update([{"range": "A1", "values": [header]}])
+        rows = sh.get_all_values()
+
+    url_col = header.index("URL")
+    existing_urls = {normalize_url(r[url_col]) for r in rows[1:] if len(r) > url_col}
 
     new_rows = []
     for job in jobs:
@@ -479,7 +482,10 @@ def sync_to_sheets(jobs: list[Job], sheet_name: str = "Djinni Job Tracker") -> N
         ])
 
     if new_rows:
-        sh.append_rows(new_rows, value_input_option="USER_ENTERED")
+        # table_range="A1" + INSERT_ROWS змушують append вирівнюватись по колонці A —
+        # без цього gspread може з'їхати вправо на «непорожньому» аркуші.
+        sh.append_rows(new_rows, value_input_option="USER_ENTERED",
+                       insert_data_option="INSERT_ROWS", table_range="A1")
     print(f"✓ Google Sheets: +{len(new_rows)} нових (уже було {len(existing_urls)})")
 
     # Оформлення — не критичне: якщо впаде, дані вже записані.

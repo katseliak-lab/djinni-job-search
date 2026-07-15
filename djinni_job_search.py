@@ -461,32 +461,39 @@ def sync_to_sheets(jobs: list[Job], sheet_name: str = "Djinni Job Tracker") -> N
 
     header = ["Score", "Title", "Company", "Salary", "Status",
               "URL", "Matched", "Published", "Found"]
-    rows = sh.get_all_values()
+    existing = sh.get_all_values()
 
-    # Гарантуємо, що рядок 1 — саме шапка (а не дані). Самолікує випадок, коли
-    # попередній прогін через append-детекцію gspread з'їхав.
-    if not rows or rows[0][:len(header)] != header:
-        sh.batch_update([{"range": "A1", "values": [header]}])
-        rows = sh.get_all_values()
+    # Зберігаємо все, що вже є в таблиці (разом із вручну проставленими статусами):
+    # беремо будь-який рядок, де в колонці URL є посилання на Djinni — тож не
+    # залежимо від того, чи шапка на місці (самолікує зламаний стан).
+    merged: dict[str, list] = {}
+    for r in existing:
+        if len(r) > 5 and "djinni.co/jobs" in (r[5] or ""):
+            merged[normalize_url(r[5])] = (list(r) + [""] * len(header))[:len(header)]
 
-    url_col = header.index("URL")
-    existing_urls = {normalize_url(r[url_col]) for r in rows[1:] if len(r) > url_col}
-
-    new_rows = []
+    # Додаємо нові вакансії цього прогону; наявні не чіпаємо (зберігаємо статус).
+    added = 0
     for job in jobs:
-        if job.key() in existing_urls:
+        k = job.key()
+        if k in merged:
             continue
-        new_rows.append([
-            job.score, job.title, job.company, job.salary, job.status,
-            job.url, ", ".join(job.matched), job.published, job.found_at,
-        ])
+        merged[k] = [job.score, job.title, job.company, job.salary, job.status,
+                     job.url, ", ".join(job.matched), job.published, job.found_at]
+        added += 1
 
-    if new_rows:
-        # table_range="A1" + INSERT_ROWS змушують append вирівнюватись по колонці A —
-        # без цього gspread може з'їхати вправо на «непорожньому» аркуші.
-        sh.append_rows(new_rows, value_input_option="USER_ENTERED",
-                       insert_data_option="INSERT_ROWS", table_range="A1")
-    print(f"✓ Google Sheets: +{len(new_rows)} нових (уже було {len(existing_urls)})")
+    def _score_key(row):
+        try:
+            return int(row[0])
+        except (ValueError, TypeError):
+            return -10 ** 9
+
+    all_rows = sorted(merged.values(), key=_score_key, reverse=True)
+
+    # Повний перезапис одним запитом: шапка завжди в рядку 1, колонки рівні.
+    sh.clear()
+    sh.batch_update([{"range": "A1", "values": [header] + all_rows}],
+                    value_input_option="USER_ENTERED")
+    print(f"✓ Google Sheets: +{added} нових (усього {len(all_rows)})")
 
     # Оформлення — не критичне: якщо впаде, дані вже записані.
     try:

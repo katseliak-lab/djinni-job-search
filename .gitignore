@@ -1,0 +1,18 @@
+# СЕКРЕТИ — ніколи не комітити!
+service_account.json
+service_account.json.json
+*.key.json
+
+# Локальні дані / вихід
+djinni_jobs.csv
+cover_letters/
+logs/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Локальні налаштування Claude Code
+.claude/

@@ -1,0 +1,36 @@
+name: Djinni Job Search
+
+# Запускається за розкладом у хмарі GitHub + вручну кнопкою.
+on:
+  schedule:
+    # 06:00 UTC ≈ 09:00 за Києвом (влітку). GitHub cron — завжди у UTC.
+    - cron: "0 6 * * *"
+  workflow_dispatch: {}   # дозволяє запуск вручну зі вкладки Actions
+
+jobs:
+  search:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Write service account from secret
+        env:
+          SA_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+        run: printf '%s' "$SA_JSON" > service_account.json
+
+      - name: Run search and sync to Google Sheets
+        run: python djinni_job_search.py --sheets
+
+      - name: Clean up secret file
+        if: always()
+        run: rm -f service_account.json
